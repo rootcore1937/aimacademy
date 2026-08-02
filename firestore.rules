@@ -1,0 +1,140 @@
+rules_version = '2';
+
+// AIM Academy — Firestore Security Rules
+//
+// Data model:
+//   users/{uid}          -> student / teacher / admin profiles
+//   notifications/{id}   -> per-user notifications (targetUserId field)
+//
+// Access model:
+//   - A user can read/update their own profile.
+//   - Self-registration creates a `student` doc with `status: 'pending'`.
+//   - Admins (role == 'admin') can read/create/update/delete all user records
+//     (approve/reject students, manage teachers).
+//   - A user can read/update their own notifications; admins manage all.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─────────────────────────────────────────────────────────────
+    // Helper functions
+    // ─────────────────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Role of the currently signed-in user, read from their users/{uid} doc.
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin';
+    }
+
+    function isTeacher() {
+      return isSignedIn() && userRole() == 'teacher';
+    }
+
+    // The Firestore document of the currently signed-in teacher.
+    function teacherDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Assigned class/section of the currently signed-in teacher.
+    function teacherClassName() {
+      return teacherDoc().data.className;
+    }
+
+    function teacherSection() {
+      return teacherDoc().data.section;
+    }
+
+    // True if the currently signed-in teacher is assigned to the given class/section.
+    function isTeacherOf(className, section) {
+      return isTeacher() &&
+             teacherClassName() == className &&
+             teacherSection() == section;
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // users/{userId}
+    // ─────────────────────────────────────────────────────────────
+    match /users/{userId} {
+
+      // Read: own profile, admin (to manage teachers/students), or a
+      // teacher reading students in their assigned class.
+      allow read: if isSelf(userId) || isAdmin() ||
+                   (isTeacher() &&
+                    resource.data.role == 'student' &&
+                    isTeacherOf(resource.data.className, resource.data.section));
+
+      // Self-registration: a signed-in user may create their own document
+      // only as a student with `status == 'pending'`.
+      allow create: if isSelf(userId) &&
+                     request.resource.data.role == 'student' &&
+                     request.resource.data.status == 'pending';
+
+      // Teacher profile bootstrap: after an admin creates the teacher's
+      // Firebase Auth account, the auth session switches to the new teacher.
+      // The new teacher may write their own `role == 'teacher'` profile.
+      // Teachers are created with `status == 'pending'` and must be approved
+      // by an admin before they can access their dashboard.
+      // NOTE: In production, replace this with an Admin SDK Cloud Function
+      // so only admins can create teacher accounts (keeps this secure).
+      allow create: if isSelf(userId) &&
+                     request.resource.data.role == 'teacher' &&
+                     request.resource.data.status == 'pending';
+
+      // Admin may create teacher / student records.
+      allow create: if isAdmin();
+
+      // Users may update their own profile but cannot escalate role/status.
+      allow update: if isSelf(userId) &&
+                     request.resource.data.role == resource.data.role &&
+                     request.resource.data.status == resource.data.status;
+
+      // Admin may update any user (approve/reject students, manage teachers).
+      allow update: if isAdmin();
+
+      // A class teacher may approve/reject students in their assigned class.
+      allow update: if resource.data.role == 'student' &&
+                     request.resource.data.role == 'student' &&
+                     request.resource.data.className == resource.data.className &&
+                     request.resource.data.section == resource.data.section &&
+                     request.resource.data.status in ['approved', 'rejected'] &&
+                     isTeacherOf(resource.data.className, resource.data.section);
+
+      // Only admins can delete user records.
+      allow delete: if isAdmin();
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // notifications/{notificationId}
+    // ─────────────────────────────────────────────────────────────
+    match /notifications/{notificationId} {
+
+      // Read: the target user or an admin.
+      allow read: if isAdmin() ||
+                   (isSignedIn() &&
+                    resource.data.targetUserId == request.auth.uid);
+
+      // Notifications are created by admin actions (approve/reject, announcements).
+      allow create: if isAdmin();
+
+      // The target user may mark their own notifications as read;
+      // admins may manage all notifications.
+      allow update: if isAdmin() ||
+                     (isSignedIn() &&
+                      resource.data.targetUserId == request.auth.uid);
+
+      // Only admins can delete notifications.
+      allow delete: if isAdmin();
+    }
+  }
+}
+

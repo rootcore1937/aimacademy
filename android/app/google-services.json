@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "368057215127",
+    "project_id": "aimacademy2525",
+    "storage_bucket": "aimacademy2525.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:368057215127:android:5b544c2ddc60fe4c75e1d2",
+        "android_client_info": {
+          "package_name": "com.example.aim_academy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD5IU316TZRt4qaKeVAStu5JEELK3l0tTw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
